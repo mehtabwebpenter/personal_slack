@@ -194,6 +194,26 @@ export function saveDb(db) {
   fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), 'utf-8');
   fs.renameSync(tmpPath, DB_PATH);
 
+  // Keep an automatic daily backup snapshot (last 14 days)
+  try {
+    const backupsDir = path.join(DATA_DIR, 'backups');
+    if (!fs.existsSync(backupsDir)) {
+      fs.mkdirSync(backupsDir, { recursive: true });
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const dailyPath = path.join(backupsDir, `db-${today}.json`);
+    if (!fs.existsSync(dailyPath)) {
+      fs.copyFileSync(DB_PATH, dailyPath);
+      const files = fs.readdirSync(backupsDir).sort();
+      while (files.length > 14) {
+        const oldest = files.shift();
+        if (oldest) fs.unlinkSync(path.join(backupsDir, oldest));
+      }
+    }
+  } catch (err) {
+    console.error('Daily backup warning:', err.message);
+  }
+
   if (REDIS_URL && REDIS_TOKEN) {
     saveDbAsync(db).catch((err) => console.error('Redis background save error:', err.message));
   }

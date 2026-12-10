@@ -9,10 +9,16 @@ import PinsTab from './components/PinsTab';
 import CredsTab from './components/CredsTab';
 import RequirementsTab from './components/RequirementsTab';
 import FilesTab from './components/FilesTab';
-import { CreateChannelModal, ManageMembersModal, AddPersonModal } from './components/Modals';
+import {
+  CreateChannelModal,
+  ManageMembersModal,
+  AddPersonModal,
+  ChangePasswordModal,
+} from './components/Modals';
 
 export default function App() {
   const [users, setUsers] = useState([]);
+  const [config, setConfig] = useState({ quickLoginEnabled: true, publicSignupEnabled: true });
   const [currentUser, setCurrentUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
 
@@ -33,6 +39,7 @@ export default function App() {
   const [showCreateChannel, setShowCreateChannel] = useState(false);
   const [showMembersModal, setShowMembersModal] = useState(false);
   const [showAddPerson, setShowAddPerson] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   const socketRef = useRef(null);
   const activeChannelIdRef = useRef(activeChannelId);
@@ -70,6 +77,11 @@ export default function App() {
   useEffect(() => {
     async function init() {
       try {
+        const cfg = await api('/api/config').catch(() => ({
+          quickLoginEnabled: true,
+          publicSignupEnabled: true,
+        }));
+        setConfig(cfg);
         await loadUsers();
         if (getToken()) {
           const { user } = await api('/api/auth/me');
@@ -201,6 +213,21 @@ export default function App() {
     setRequirements([]);
   }
 
+  async function handleDownloadBackup() {
+    const token = getToken();
+    const res = await fetch('/api/backup', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `slacklite-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   if (!authChecked) {
     return (
       <div className="h-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
@@ -213,6 +240,7 @@ export default function App() {
     return (
       <AuthScreen
         users={users}
+        config={config}
         onAuthSuccess={(user) => {
           setCurrentUser(user);
           loadUsers();
@@ -235,6 +263,8 @@ export default function App() {
         }}
         onOpenCreateChannel={() => setShowCreateChannel(true)}
         onOpenAddPerson={() => setShowAddPerson(true)}
+        onOpenChangePassword={() => setShowChangePassword(true)}
+        onDownloadBackup={handleDownloadBackup}
         users={users}
         onlineUserIds={onlineUserIds}
         onLogout={handleLogout}
@@ -332,6 +362,10 @@ export default function App() {
             setUsers((prev) => [...prev, user]);
           }}
         />
+      )}
+
+      {showChangePassword && (
+        <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
       )}
     </div>
   );

@@ -143,8 +143,31 @@ function emitChannelUpdate(channelId, event, payload) {
   io.to(`channel:${channelId}`).emit(event, payload);
 }
 
-// --- Public users list (for quick login & member pickers) ---
+const isProd = process.env.NODE_ENV === 'production';
+const quickLoginEnabled = process.env.ENABLE_QUICK_LOGIN
+  ? process.env.ENABLE_QUICK_LOGIN === 'true'
+  : !isProd;
+const publicSignupEnabled = process.env.ALLOW_PUBLIC_SIGNUP
+  ? process.env.ALLOW_PUBLIC_SIGNUP === 'true'
+  : !isProd;
+
+app.get('/api/config', (_req, res) => {
+  res.json({ quickLoginEnabled, publicSignupEnabled });
+});
+
+// --- Users list (authenticated or quick-login) ---
 app.get('/api/users', (req, res) => {
+  if (!quickLoginEnabled) {
+    // When quick login is disabled, require auth to list workspace users
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    if (!token) return res.json([]);
+    try {
+      jwt.verify(token, JWT_SECRET);
+    } catch {
+      return res.json([]);
+    }
+  }
   res.json(db.users.map(sanitizeUser));
 });
 
@@ -164,6 +187,18 @@ app.post('/api/auth/login', (req, res) => {
 });
 
 app.post('/api/auth/register', (req, res) => {
+  if (!publicSignupEnabled) {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    if (!token) {
+      return res.status(403).json({ error: 'Public signup is disabled. Ask a workspace member to add you.' });
+    }
+    try {
+      jwt.verify(token, JWT_SECRET);
+    } catch {
+      return res.status(403).json({ error: 'Public signup is disabled.' });
+    }
+  }
   const { username, displayName, password, role } = req.body || {};
   if (!username || !password) {
     return res.status(400).json({ error: 'Username and password are required' });
@@ -199,6 +234,26 @@ app.post('/api/auth/register', (req, res) => {
 
 app.get('/api/auth/me', authMiddleware, (req, res) => {
   res.json({ user: sanitizeUser(req.user) });
+});
+
+app.post('/api/auth/change-password', authMiddleware, (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (!currentPassword || !newPassword || newPassword.length < 6) {
+    return res.status(400).json({ error: 'Current password and a new password (min 6 chars) are required' });
+  }
+  if (!bcrypt.compareSync(currentPassword, req.user.passwordHash)) {
+    return res.status(401).json({ error: 'Current password is incorrect' });
+  }
+  req.user.passwordHash = bcrypt.hashSync(newPassword, 10);
+  saveDb(db);
+  res.json({ ok: true });
+});
+
+app.get('/api/backup', authMiddleware, (req, res) => {
+  const dateStr = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Disposition', `attachment; filename="slacklite-backup-${dateStr}.json"`);
+  res.setHeader('Content-Type', 'application/json');
+  res.send(JSON.stringify(db, null, 2));
 });
 
 // --- Channels ---

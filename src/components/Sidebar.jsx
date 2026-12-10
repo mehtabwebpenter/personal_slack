@@ -1,4 +1,4 @@
-import { Hash, Plus, LogOut, UserPlus, Circle } from 'lucide-react';
+import { Hash, Plus, LogOut, UserPlus, Circle, Lock, Download } from 'lucide-react';
 
 export default function Sidebar({
   currentUser,
@@ -7,6 +7,8 @@ export default function Sidebar({
   onSelectChannel,
   onOpenCreateChannel,
   onOpenAddPerson,
+  onOpenChangePassword,
+  onDownloadBackup,
   users,
   onlineUserIds,
   onLogout,
@@ -142,13 +144,29 @@ export default function Sidebar({
             </div>
           </div>
         </div>
-        <button
-          onClick={onLogout}
-          title="Switch User / Sign Out"
-          className="p-2 rounded-lg text-purple-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={onDownloadBackup}
+            title="Download Workspace Backup (.json)"
+            className="p-2 rounded-lg text-purple-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+          <button
+            onClick={onOpenChangePassword}
+            title="Change Password"
+            className="p-2 rounded-lg text-purple-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
+          >
+            <Lock className="w-4 h-4" />
+          </button>
+          <button
+            onClick={onLogout}
+            title="Switch User / Sign Out"
+            className="p-2 rounded-lg text-purple-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </aside>
   );

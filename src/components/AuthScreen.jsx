@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Hash, LogIn, UserPlus, Sparkles } from 'lucide-react';
 import { api, setToken } from '../api';
 
-export default function AuthScreen({ users, onAuthSuccess }) {
+export default function AuthScreen({ users, config, onAuthSuccess }) {
+  const quickLoginEnabled = config?.quickLoginEnabled ?? true;
+  const publicSignupEnabled = config?.publicSignupEnabled ?? true;
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -67,8 +69,8 @@ export default function AuthScreen({ users, onAuthSuccess }) {
         </div>
 
         <div className="p-6 space-y-5">
-          {/* Quick Login for existing workspace members */}
-          {users.length > 0 && mode === 'login' && (
+          {/* Quick Login for existing workspace members (dev/local only) */}
+          {quickLoginEnabled && users.length > 0 && mode === 'login' && (
             <div>
               <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
                 <Sparkles className="w-3.5 h-3.5 text-purple-600" />
@@ -99,27 +101,29 @@ export default function AuthScreen({ users, onAuthSuccess }) {
             </div>
           )}
 
-          {/* Toggle tabs */}
-          <div className="flex rounded-lg bg-slate-100 p-1">
-            <button
-              type="button"
-              onClick={() => { setMode('login'); setError(''); }}
-              className={`flex-1 py-1.5 text-sm font-medium rounded-md transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                mode === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              <LogIn className="w-4 h-4" /> Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => { setMode('register'); setError(''); }}
-              className={`flex-1 py-1.5 text-sm font-medium rounded-md transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                mode === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              <UserPlus className="w-4 h-4" /> New Account
-            </button>
-          </div>
+          {/* Toggle tabs (only when public signup is enabled) */}
+          {publicSignupEnabled && (
+            <div className="flex rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => { setMode('login'); setError(''); }}
+                className={`flex-1 py-1.5 text-sm font-medium rounded-md transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                  mode === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <LogIn className="w-4 h-4" /> Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => { setMode('register'); setError(''); }}
+                className={`flex-1 py-1.5 text-sm font-medium rounded-md transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                  mode === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <UserPlus className="w-4 h-4" /> New Account
+              </button>
+            </div>
+          )}
 
           {error && (
             <div className="text-xs bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2 rounded-lg">
