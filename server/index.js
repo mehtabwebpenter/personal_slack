@@ -93,6 +93,14 @@ async function uploadToVercelBlobIfConfigured(file) {
   return data.url;
 }
 
+const DEFAULT_PREFERENCES = {
+  notificationsEnabled: true,
+  soundEnabled: true,
+  chatLayout: 'split', // 'split' (Me right, Others left) | 'classic' (All left)
+  density: 'comfortable', // 'comfortable' | 'compact'
+  showSignatures: true,
+};
+
 function sanitizeUser(user) {
   return {
     id: user.id,
@@ -100,6 +108,9 @@ function sanitizeUser(user) {
     displayName: user.displayName,
     role: user.role || 'Member',
     color: user.color,
+    signature: user.signature || '',
+    avatarUrl: user.avatarUrl || '',
+    preferences: { ...DEFAULT_PREFERENCES, ...(user.preferences || {}) },
     createdAt: user.createdAt,
   };
 }
@@ -234,6 +245,54 @@ app.post('/api/auth/register', (req, res) => {
 
 app.get('/api/auth/me', authMiddleware, (req, res) => {
   res.json({ user: sanitizeUser(req.user) });
+});
+
+app.put('/api/auth/profile', authMiddleware, (req, res) => {
+  const { displayName, role, signature, avatarUrl, preferences } = req.body || {};
+  if (displayName !== undefined && displayName.trim()) {
+    req.user.displayName = displayName.trim().slice(0, 60);
+  }
+  if (role !== undefined) {
+    req.user.role = role.trim().slice(0, 40) || 'Member';
+  }
+  if (signature !== undefined) {
+    req.user.signature = signature.trim().slice(0, 120);
+  }
+  if (avatarUrl !== undefined) {
+    req.user.avatarUrl = avatarUrl;
+  }
+  if (preferences && typeof preferences === 'object') {
+    req.user.preferences = {
+      ...DEFAULT_PREFERENCES,
+      ...(req.user.preferences || {}),
+      ...preferences,
+    };
+  }
+  saveDb(db);
+  const safe = sanitizeUser(req.user);
+  io.emit('users:updated', db.users.map(sanitizeUser));
+  res.json({ user: safe });
+});
+
+app.post('/api/auth/avatar', authMiddleware, upload.single('avatar'), async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: 'Image file is required' });
+  }
+  if (!req.file.mimetype.startsWith('image/')) {
+    if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+    return res.status(400).json({ error: 'Only image files are allowed for profile pictures' });
+  }
+  try {
+    const blobUrl = await uploadToVercelBlobIfConfigured(req.file);
+    const localUrl = `/api/files/${encodeURIComponent(req.file.filename)}?name=${encodeURIComponent(req.file.originalname)}`;
+    req.user.avatarUrl = blobUrl || localUrl;
+    saveDb(db);
+    const safe = sanitizeUser(req.user);
+    io.emit('users:updated', db.users.map(sanitizeUser));
+    res.json({ user: safe });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Avatar upload failed' });
+  }
 });
 
 app.post('/api/auth/change-password', authMiddleware, (req, res) => {

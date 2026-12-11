@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { io } from 'socket.io-client';
+import { Bell, X } from 'lucide-react';
 import { api, getToken, setToken } from './api';
 import AuthScreen from './components/AuthScreen';
 import Sidebar from './components/Sidebar';
@@ -9,12 +10,34 @@ import PinsTab from './components/PinsTab';
 import CredsTab from './components/CredsTab';
 import RequirementsTab from './components/RequirementsTab';
 import FilesTab from './components/FilesTab';
+import ProfileModal from './components/ProfileModal';
 import {
   CreateChannelModal,
   ManageMembersModal,
   AddPersonModal,
   ChangePasswordModal,
 } from './components/Modals';
+
+function playNotificationPing() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(780, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1040, ctx.currentTime + 0.08);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.23);
+  } catch {
+    // ignore audio autoplay restrictions
+  }
+}
 
 export default function App() {
   const [users, setUsers] = useState([]);
@@ -40,10 +63,21 @@ export default function App() {
   const [showMembersModal, setShowMembersModal] = useState(false);
   const [showAddPerson, setShowAddPerson] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+
+  const [unreadCounts, setUnreadCounts] = useState({});
+  const [toast, setToast] = useState(null);
 
   const socketRef = useRef(null);
   const activeChannelIdRef = useRef(activeChannelId);
   activeChannelIdRef.current = activeChannelId;
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
+  const usersRef = useRef(users);
+  usersRef.current = users;
+  const channelsRef = useRef(channels);
+  channelsRef.current = channels;
+  const toastTimerRef = useRef(null);
 
   const loadUsers = useCallback(async () => {
     const list = await api('/api/users');
@@ -116,6 +150,44 @@ export default function App() {
     sock.on('message:new', (msg) => {
       if (msg.channelId === activeChannelIdRef.current) {
         setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      } else {
+        setUnreadCounts((prev) => ({
+          ...prev,
+          [msg.channelId]: (prev[msg.channelId] || 0) + 1,
+        }));
+      }
+
+      const me = currentUserRef.current;
+      if (msg.userId !== me?.id) {
+        const prefs = me?.preferences || {};
+        if (prefs.notificationsEnabled ?? true) {
+          if (prefs.soundEnabled ?? true) {
+            playNotificationPing();
+          }
+          const sender = usersRef.current.find((u) => u.id === msg.userId);
+          const ch = channelsRef.current.find((c) => c.id === msg.channelId);
+          const senderName = sender?.displayName || 'Someone';
+          const channelName = ch?.name || 'channel';
+          const preview =
+            msg.text ||
+            (msg.attachments?.length
+              ? `Sent ${msg.attachments.length} file(s)`
+              : 'New message');
+
+          setToast({
+            id: msg.id,
+            channelId: msg.channelId,
+            channelName,
+            senderName,
+            text: preview,
+          });
+          clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = setTimeout(() => setToast(null), 4500);
+
+          if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+            new Notification(`#${channelName} • ${senderName}`, { body: preview });
+          }
+        }
       }
     });
     sock.on('message:deleted', ({ channelId, id }) => {
@@ -213,6 +285,21 @@ export default function App() {
     setRequirements([]);
   }
 
+  async function handleToggleNotifications() {
+    if (!currentUser) return;
+    const nextVal = !(currentUser.preferences?.notificationsEnabled ?? true);
+    if (nextVal && 'Notification' in window && Notification.permission === 'default') {
+      await Notification.requestPermission().catch(() => {});
+    }
+    const res = await api('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify({
+        preferences: { notificationsEnabled: nextVal },
+      }),
+    });
+    setCurrentUser(res.user);
+  }
+
   async function handleDownloadBackup() {
     const token = getToken();
     const res = await fetch('/api/backup', {
@@ -257,12 +344,16 @@ export default function App() {
         currentUser={currentUser}
         channels={channels}
         activeChannelId={activeChannelId}
+        unreadCounts={unreadCounts}
         onSelectChannel={(id) => {
           setActiveChannelId(id);
           setActiveTab('messages');
+          setUnreadCounts((prev) => ({ ...prev, [id]: 0 }));
         }}
         onOpenCreateChannel={() => setShowCreateChannel(true)}
         onOpenAddPerson={() => setShowAddPerson(true)}
+        onOpenProfile={() => setShowProfile(true)}
+        onToggleNotifications={handleToggleNotifications}
         onOpenChangePassword={() => setShowChangePassword(true)}
         onDownloadBackup={handleDownloadBackup}
         users={users}
@@ -366,6 +457,50 @@ export default function App() {
 
       {showChangePassword && (
         <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
+      )}
+
+      {showProfile && (
+        <ProfileModal
+          currentUser={currentUser}
+          onClose={() => setShowProfile(false)}
+          onUpdated={(updatedUser) => {
+            setCurrentUser(updatedUser);
+            setUsers((prev) =>
+              prev.map((u) => (u.id === updatedUser.id ? updatedUser : u))
+            );
+          }}
+        />
+      )}
+
+      {/* Incoming Message Notification Toast */}
+      {toast && (
+        <div
+          onClick={() => {
+            setActiveChannelId(toast.channelId);
+            setActiveTab('messages');
+            setUnreadCounts((prev) => ({ ...prev, [toast.channelId]: 0 }));
+            setToast(null);
+          }}
+          className="fixed bottom-5 right-5 z-50 max-w-sm bg-[#3F0E40] text-white rounded-xl shadow-2xl border border-white/15 px-4 py-3 flex items-start gap-3 cursor-pointer hover:bg-[#4A154B] transition"
+        >
+          <Bell className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold">
+              #{toast.channelName} • {toast.senderName}
+            </div>
+            <div className="text-xs text-purple-100 truncate mt-0.5">{toast.text}</div>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setToast(null);
+            }}
+            className="text-purple-200 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       )}
     </div>
   );

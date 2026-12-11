@@ -72,3 +72,19 @@ export function uploadChannelMessage(channelId, text, files, onProgress) {
     xhr.send(formData);
   });
 }
+
+export async function uploadAvatar(file) {
+  const token = getToken();
+  const formData = new FormData();
+  formData.append('avatar', file);
+  const res = await fetch('/api/auth/avatar', {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Avatar upload failed (${res.status})`);
+  }
+  return data;
+}

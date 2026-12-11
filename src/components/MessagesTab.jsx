@@ -15,6 +15,7 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { api, uploadChannelMessage } from '../api';
+import Avatar from './Avatar';
 
 function formatTime(iso) {
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -138,6 +139,10 @@ export default function MessagesTab({
 
   const pinnedMessageIds = new Set(pins.map((p) => p.messageId).filter(Boolean));
   const activeTypers = Object.values(typingUsers).filter(Boolean);
+  const prefs = currentUser?.preferences || {};
+  const isClassicLayout = prefs.chatLayout === 'classic';
+  const isCompact = prefs.density === 'compact';
+  const showSignatures = prefs.showSignatures ?? true;
 
   return (
     <div
@@ -163,7 +168,11 @@ export default function MessagesTab({
       )}
 
       {/* Message Stream */}
-      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+      <div
+        className={`flex-1 overflow-y-auto px-6 ${
+          isCompact ? 'py-3 space-y-2' : 'py-5 space-y-4'
+        }`}
+      >
         {loading && messages.length === 0 ? (
           <div className="h-full flex items-center justify-center text-xs text-slate-400">
             Loading messages...
@@ -185,25 +194,24 @@ export default function MessagesTab({
             const isPinned = pinnedMessageIds.has(msg.id);
             const attachments = Array.isArray(msg.attachments) ? msg.attachments : [];
 
+            const alignRight = isMe && !isClassicLayout;
+
             return (
               <div
                 key={msg.id}
-                className={`group flex items-end gap-2.5 ${isMe ? 'justify-end' : 'justify-start'}`}
+                className={`group flex items-end gap-2.5 ${alignRight ? 'justify-end' : 'justify-start'}`}
               >
-                {/* Left Avatar for Others */}
-                {!isMe && (
-                  <div
-                    className="w-8 h-8 rounded-lg text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-sm"
-                    style={{ backgroundColor: sender.color }}
-                  >
-                    {sender.displayName.charAt(0).toUpperCase()}
-                  </div>
-                )}
+                {/* Left Avatar */}
+                {!alignRight && <Avatar user={isMe ? currentUser : sender} size="md" />}
 
-                <div className={`max-w-[75%] flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
+                <div
+                  className={`max-w-[75%] flex flex-col ${
+                    alignRight ? 'items-end' : 'items-start'
+                  }`}
+                >
                   {/* Sender Header */}
                   <div className="flex items-center gap-2 mb-1 px-1">
-                    {isMe ? (
+                    {alignRight ? (
                       <>
                         <span className="text-[11px] text-slate-400">{formatTime(msg.createdAt)}</span>
                         <span className="text-xs font-semibold text-[#4A154B]">
@@ -215,20 +223,31 @@ export default function MessagesTab({
                       </>
                     ) : (
                       <>
-                        <span className="text-xs font-semibold text-slate-800">
+                        <span
+                          className={`text-xs font-semibold ${
+                            isMe ? 'text-[#4A154B]' : 'text-slate-800'
+                          }`}
+                        >
                           {sender.displayName}
                         </span>
+                        {isMe && (
+                          <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-purple-100 text-[#4A154B]">
+                            You
+                          </span>
+                        )}
                         <span className="text-[11px] text-slate-400">{formatTime(msg.createdAt)}</span>
                       </>
                     )}
                   </div>
 
                   {/* Bubble + Hover Actions */}
-                  <div className={`flex items-center gap-1.5 ${isMe ? 'flex-row-reverse' : 'flex-row'}`}>
+                  <div className={`flex items-center gap-1.5 ${alignRight ? 'flex-row-reverse' : 'flex-row'}`}>
                     <div
-                      className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed shadow-sm space-y-2.5 ${
-                        isMe
+                      className={`${isCompact ? 'px-3 py-1.5' : 'px-4 py-2.5'} rounded-2xl text-sm leading-relaxed shadow-sm space-y-2.5 ${
+                        alignRight
                           ? 'bg-[#4A154B] text-white rounded-br-sm'
+                          : isMe
+                          ? 'bg-purple-50 text-slate-900 border border-purple-200 rounded-bl-sm'
                           : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
                       }`}
                     >
@@ -395,17 +414,15 @@ export default function MessagesTab({
                       )}
                     </div>
                   </div>
+                  {showSignatures && sender.signature && (
+                    <div className="text-[10px] italic text-slate-400 mt-0.5 px-1">
+                      — {sender.signature}
+                    </div>
+                  )}
                 </div>
 
-                {/* Right Avatar for Me */}
-                {isMe && (
-                  <div
-                    className="w-8 h-8 rounded-lg text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-sm"
-                    style={{ backgroundColor: currentUser.color }}
-                  >
-                    {currentUser.displayName.charAt(0).toUpperCase()}
-                  </div>
-                )}
+                {/* Right Avatar for Me (in split layout) */}
+                {alignRight && <Avatar user={currentUser} size="md" />}
               </div>
             );
           })
